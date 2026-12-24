@@ -415,7 +415,7 @@ class PluginTests(Env):
         with open(os.path.join(assets, plugin.STATUS_FILE)) as f:
             status = json.load(f)
         self.assertEqual(status["state"], "error")
-        self.assertIn("Local folder", status["error"])
+        self.assertIn("Folder to store", status["error"])
 
     def test_every_yml_task_maps_to_a_mode(self):
         with open(os.path.join(os.path.dirname(plugin.__file__), "MRStashColdStorage.yml")) as f:
