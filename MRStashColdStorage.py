@@ -5,7 +5,7 @@ assets/coldstorage_status.json for the UI. That file holds counts, local paths a
 key, never object ids (they'd tie the opaque names in the storage to the original ones).
 
 The Cold Storage window's form talks to the modes in OPERATIONS through runPluginOperation, which answers at once:
-settings, save, test and restore_key. The NAS password arrives there and goes straight into a 0600 file in
+settings, save, test, restore_key and folders (the folder browser). The NAS password arrives there and goes straight into a 0600 file in
 <Stash's config folder>/mrstash-coldstorage/, next to the key the plugin makes for a NAS. It never goes into Stash's
 settings (every Stash session can read those), and no answer, status or log line holds it.
 """
@@ -221,7 +221,62 @@ def save_to_stash(url, apikey):
     return store
 
 
-OPERATIONS = ("settings", "save", "test", "restore_key")
+# ── The folder browser ─────────────────────────────────────────────────────────
+# Listed here and not with Stash's `directory` query: that one answers a path that isn't a folder as if it were an
+# empty one (or with the folders that start like it), so the window couldn't tell what can be picked.
+
+MAX_FOLDERS = 2000
+
+
+def usable_name(name):
+    """Can this folder name go through the form? Control characters and names that aren't UTF-8 can't."""
+    try:
+        name.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return not any(ord(c) < 32 for c in name)
+
+
+def list_folders(path):
+    """The folders in `path`, as this machine (the one the tasks run on) sees them. When it can't be listed: those of
+    the nearest folder above it that can, and a `note` saying why."""
+    path, root = str(path or "").strip(), os.path.abspath(os.sep)
+    note = None
+    if len(path) > 1000 or not usable_name(path):
+        path, note = root, "That path isn't valid."
+    elif path and not os.path.isabs(path):
+        path, note = root, "Enter a full path, as Stash sees it."
+    path = os.path.normpath(path or root)
+    while True:
+        try:
+            with os.scandir(path) as entries:
+                names = [e.name for e in entries if usable_name(e.name) and is_folder(e)]
+            break
+        except OSError as e:
+            if not note:
+                note = (f"Stash isn't allowed to open {path}" if isinstance(e, PermissionError) else
+                        f"{path} isn't a folder" if isinstance(e, NotADirectoryError) else
+                        f"Stash can't see a folder {path}" if isinstance(e, FileNotFoundError) else
+                        f"Can't open {path}: {e.strerror or e}")
+            above = os.path.dirname(path)
+            if above == path:
+                raise
+            path = above
+    names.sort(key=lambda n: (n.startswith("."), n.casefold(), n))
+    above = os.path.dirname(path)
+    return {"path": path, "parent": None if above == path else above, "note": note,
+            "folders": [{"name": n, "path": os.path.join(path, n)} for n in names[:MAX_FOLDERS]],
+            "more": max(0, len(names) - MAX_FOLDERS)}
+
+
+def is_folder(entry):
+    try:
+        return entry.is_dir()        # follows links, as the sync does for the folder it's given
+    except OSError:
+        return False
+
+
+OPERATIONS = ("settings", "save", "test", "restore_key", "folders")
 
 
 def operate(mode, args, raw, store):
@@ -338,6 +393,14 @@ def main():
     if not mode and task not in OPERATIONS:
         log(f"Unknown task: {task!r}", "e")
         sys.exit(1)
+
+    if task == "folders":        # needs no settings, so each click is one call
+        try:
+            out = list_folders(raw_args.get("path"))
+        except OSError as e:
+            out = {"error": str(e)}
+        print(json.dumps({"output": out}))
+        return
 
     config_res = graphql_query(url, apikey, "query { configuration { plugins } }")
     plugins_config = ((config_res.get("data") or {}).get("configuration") or {}).get("plugins") or {}

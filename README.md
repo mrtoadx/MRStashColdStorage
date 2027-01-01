@@ -12,7 +12,7 @@ Open **Cold Storage** (MRStash logo menu, the navbar icon, or the button under S
 | Field | Example | Notes |
 |---|---|---|
 | Network path | `\\192.168.1.20\stash-cold` | The shared folder's name, not `volume1`. A folder inside it works too (`\\nas\backup\stash`) and is made when missing. Must be empty the first time |
-| Folder to store | `/data/archive` | The library folder, as Stash sees it |
+| Folder to store | `/data/archive` | The library folder, as Stash sees it. **Browse…** picks it from the folders on the Stash server (in Docker: inside the container); typing or pasting the path works too |
 | User, Password | | A NAS user with read and write access to that shared folder |
 
 **Save and test** logs in, writes, reads back and deletes a file. The first save makes the encryption key and shows
@@ -185,13 +185,15 @@ compression round trips for every codec, no names in the storage, the sync rules
 deletions staying cold, damaged objects, key file checks, dataset states and the status file. Checked by
 hand on 2026-12-23 against Stash v0.32 in a throwaway container: settings, tasks, sync, restore with name
 and mtime, the scan after download, verify. The NAS form, test and sync were checked the same way in a browser.
+`tests/test_folders.py` covers the folder browser: the listing, and the window in a headless Chrome (skipped when there
+is none; `COLDSTORAGE_CHROME` names one).
 
 ## Files
 
 | File | What |
 |---|---|
 | `MRStashColdStorage.yml` | Plugin manifest: tasks |
-| `MRStashColdStorage.py` | Raw-interface task entry: the form's operations (settings, save, test, restore key), reads settings, runs the engine, writes the status file, starts the scan |
+| `MRStashColdStorage.py` | Raw-interface task entry: the form's operations (settings, save, test, restore key, folder list), reads settings, runs the engine, writes the status file, starts the scan |
 | `coldstorage.py` | Engine and CLI: sealing, encryption, compression, NAS and ZFS session, plan, sync |
 | `smbnas.py` | SMB2 client (standard library only) and the NAS store |
 | `coldcrypt.py` | AES-256-GCM and recovery codes; the same file as GenHub's `genhub/coldcrypt.py` |

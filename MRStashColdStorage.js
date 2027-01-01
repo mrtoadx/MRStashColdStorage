@@ -3,7 +3,7 @@
 
   // MRStash Cold Storage: one window with the NAS form (the same fields and buttons as GenHub's Cold storage
   // card), the task buttons and the last run's status. The work happens in the plugin's Python: the form talks to
-  // it through runPluginOperation (settings, save, test, restore_key), the buttons start its tasks, and the status
+  // it through runPluginOperation (settings, save, test, restore_key, folders), the buttons start its tasks, and the status
   // is /plugin/MRStashColdStorage/assets/coldstorage_status.json.
 
   const PLUGIN_ID = "MRStashColdStorage";
@@ -130,6 +130,89 @@
     add(list("Downloaded", s.downloaded_paths), list("Skipped", s.skipped_detail), list("Errors", s.errors));
   }
 
+  // ── The folder browser ─────────────────────────────────────────────────────
+  // Lists folders on the machine Stash runs on (the plugin's `folders` operation), on top of the window.
+  // onPick(path) gets the chosen folder.
+
+  function browseFolders(start, library, onPick) {
+    let current = null, asked = 0;
+    const under = modal;
+    const back = document.activeElement;
+    const path = el("input", { "aria-label": "Folder path", autocomplete: "off", spellcheck: "false", placeholder: "/data/archive" });
+    const note = el("p", { className: "mcs-pick-note", role: "status" });
+    const rows = el("div", { className: "mcs-pick-list", tabindex: "-1" });
+    const useBtn = el("button", { className: "mcs-btn mcs-btn-primary", onclick: use }, "Use this folder");
+    const row = (label, to, icon) => el("button", { className: "mcs-pick-row", title: to, onclick: () => go(to) },
+      el("span", { "aria-hidden": "true" }, icon), el("span", null, label));
+
+    // true when `to` itself was opened, not a folder above it
+    async function go(to) {
+      const mine = ++asked;
+      rows.setAttribute("aria-busy", "true");
+      try {
+        const d = await operation("folders", { path: to });
+        if (mine !== asked) return false;
+        current = d.path;
+        path.value = d.path;
+        note.textContent = d.note || "";
+        rows.replaceChildren(
+          ...(d.parent ? [row("Up one folder", d.parent, "↑")] : []),
+          ...d.folders.map(f => row(f.name, f.path, "📁")),
+          ...(d.folders.length ? [] : [el("p", { className: "mcs-muted" }, "No folders in here.")]),
+          ...(d.more ? [el("p", { className: "mcs-muted" }, `${d.more} more not shown: type the path instead.`)] : []));
+        rows.scrollTop = 0;
+        return !d.note;
+      } catch (e) {
+        if (mine === asked) note.textContent = `Couldn't list the folders: ${e.message}`;
+        return false;
+      } finally {
+        if (mine === asked) rows.removeAttribute("aria-busy");
+      }
+    }
+
+    // a path typed here but not opened yet is opened first, so only a real folder is picked
+    async function use() {
+      if ((path.value.trim() !== current || rows.hasAttribute("aria-busy")) && !await go(path.value.trim())) return;
+      if (!overlay.isConnected) return;
+      close();
+      onPick(current);
+    }
+
+    function close() {
+      asked++;
+      document.removeEventListener("keydown", keys, true);
+      overlay.remove();
+      if (under) under.inert = false;
+      if (back && back.isConnected) back.focus();
+    }
+
+    function keys(e) {
+      if (e.key !== "Escape") return;
+      e.stopImmediatePropagation();      // closes this, not the window below
+      close();
+    }
+
+    path.addEventListener("keydown", e => {
+      if (e.key === "Enter") go(path.value.trim());
+    });
+    const overlay = el("div", { className: "mcs-overlay", onclick: e => { if (e.target === overlay) close(); } },
+      el("div", { className: "mcs-modal mcs-pick", role: "dialog", "aria-modal": "true", "aria-label": "Choose the folder to store" },
+        el("div", { className: "mcs-header" },
+          el("h3", null, "Choose the folder to store"),
+          el("button", { className: "mcs-close", "aria-label": "Close", onclick: close }, "×")),
+        library.length ? el("div", { className: "mcs-pick-library" }, el("span", { className: "mcs-muted" }, "Library folders:"),
+          library.map(p => el("button", { className: "mcs-btn", onclick: () => go(p) }, p))) : null,
+        el("div", { className: "mcs-pick-path" }, path,
+          el("button", { className: "mcs-btn", onclick: () => go(path.value.trim()) }, "Open")),
+        note, rows,
+        el("div", { className: "mcs-actions mcs-pick-end" }, useBtn, el("button", { className: "mcs-btn", onclick: close }, "Cancel"))));
+    document.addEventListener("keydown", keys, true);
+    document.body.append(overlay);
+    if (under) under.inert = true;
+    rows.focus();        // not the path field: a phone would open its keyboard over the list
+    go(start || library[0] || "");
+  }
+
   // ── The form ───────────────────────────────────────────────────────────────
   // onReady(bool): is there a saved setup the tasks can run with?
 
@@ -137,6 +220,12 @@
     const input = (attrs) => el("input", { autocomplete: "off", spellcheck: "false", ...attrs });
     const field = (label, control, chip) => el("label", { className: "mcs-field" },
       el("span", null, label, chip ? " " : null, chip), control);
+    // a field with a button next to it: not one <label>, or a click on its text would press the button
+    const fieldWith = (label, control, button) => {
+      control.id = "mcs-f-" + label.toLowerCase().replace(/\W+/g, "-");
+      return el("div", { className: "mcs-field" }, el("label", { for: control.id }, label),
+        el("div", { className: "mcs-with-btn" }, control, button));
+    };
     const check = (label, control) => el("label", { className: "mcs-check" }, control, " ", label);
     const box = () => el("input", { type: "checkbox" });
 
@@ -157,6 +246,17 @@
     const pwChip = el("span", { className: "mcs-chip" });
     const keyChip = el("span", { className: "mcs-chip" });
     const folders = el("datalist", { id: "mcs-folders" });
+    const browseBtn = el("button", { className: "mcs-btn", title: "Choose from the folders Stash sees", onclick: async () => {
+      browseBtn.disabled = true;
+      const library = await libraryFolders();
+      browseBtn.disabled = false;
+      if (!root.isConnected) return;
+      browseFolders(f.local_dir.value.trim(), library, path => {
+        if (path === f.local_dir.value) return;
+        f.local_dir.value = path;
+        f.local_dir.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    } }, "Browse…");
     const result = el("div", { className: "mcs-result", "aria-live": "polite" });
     const recovery = el("div", { className: "mcs-recovery", role: "alert", hidden: "" });
     const saveBtn = el("button", { className: "mcs-btn mcs-btn-primary", onclick: () => submit(false) }, "Save");
@@ -185,7 +285,7 @@
 
     const root = el("div", { className: "mcs-setup" },
       el("div", { className: "mcs-form" },
-        field("Network path", f.nas_path), field("Folder to store", f.local_dir),
+        field("Network path", f.nas_path), fieldWith("Folder to store", f.local_dir, browseBtn),
         field("User", f.nas_user), field("Password", password, pwChip)),
       folders,
       el("div", { className: "mcs-actions" }, saveBtn, testBtn),

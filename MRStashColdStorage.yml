@@ -1,6 +1,6 @@
 name: MRStashColdStorage
 description: Cold storage for a Stash library folder on a NAS. Open Cold Storage (MRStash menu or the navbar icon) and enter the NAS network path, user, password and the folder to store. Sync uploads new and changed files and downloads files from the storage, compressed. On the NAS everything is encrypted and under opaque names. An encrypted ZFS dataset on the Stash host works too (Advanced).
-version: 1.1.0
+version: 1.2.0
 exec:
   - python3
   - "{pluginDir}/MRStashColdStorage.py"

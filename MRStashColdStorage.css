@@ -39,11 +39,11 @@
 .mcs-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px; margin-bottom: 12px; }
 @media (max-width: 560px) { .mcs-form { grid-template-columns: 1fr; } }
 .mcs-field { display: block; margin: 0; color: #bbb; font-size: 0.9rem; }
-.mcs-setup input:not([type="checkbox"]), .mcs-setup select {
+.mcs-setup input:not([type="checkbox"]), .mcs-setup select, .mcs-pick-path input {
   display: block; width: 100%; margin-top: 4px; padding: 7px 9px; font-size: 1rem;
   background: #12151a; color: #eee; border: 1px solid #4a5363; border-radius: 4px;
 }
-.mcs-setup input:focus, .mcs-setup select:focus { outline: 2px solid #137cbd; outline-offset: 0; }
+.mcs-setup input:focus, .mcs-setup select:focus, .mcs-pick-path input:focus { outline: 2px solid #137cbd; outline-offset: 0; }
 .mcs-setup input::placeholder { color: #6b7380; }
 .mcs-check { display: block; margin: 4px 0; font-size: 0.9rem; color: #bbb; }
 .mcs-chip { font-size: 0.78rem; padding: 1px 7px; border-radius: 9px; background: #343b47; color: #aaa; }
@@ -61,3 +61,24 @@
 .mcs-group h4 { font-size: 0.95rem; margin: 0 0 4px; }
 .mcs-group p { margin-bottom: 8px; }
 .mcs-tasks { border-top: 1px solid #333a45; padding-top: 14px; margin-top: 12px; align-items: center; }
+
+.mcs-field > label { margin: 0; }
+.mcs-with-btn, .mcs-pick-path { display: flex; gap: 8px; margin-top: 4px; }
+.mcs-with-btn input, .mcs-pick-path input { flex: 1 1 auto; min-width: 0; }
+.mcs-setup .mcs-with-btn input, .mcs-pick .mcs-pick-path input { margin-top: 0; }
+.mcs-with-btn .mcs-btn, .mcs-pick-path .mcs-btn { flex: none; }
+.mcs-pick { display: flex; flex-direction: column; width: min(560px, 100%); }
+.mcs-pick-library { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 8px; max-height: 30vh; overflow: auto; }
+.mcs-pick-library .mcs-btn { font-size: 0.85rem; padding: 3px 9px; word-break: break-all; }
+.mcs-pick-note { color: #fb3; font-size: 0.9rem; margin: 6px 0; min-height: 1.4em; word-break: break-word; }
+.mcs-pick-list { height: 45vh; min-height: 80px; flex-shrink: 1; overflow: auto; border: 1px solid #333a45; border-radius: 4px; background: #12151a; }
+.mcs-pick-list[aria-busy] { opacity: 0.6; }
+.mcs-pick-list:focus { outline: none; }
+.mcs-pick-list p { margin: 10px 12px; }
+.mcs-pick-row {
+  display: flex; gap: 10px; width: 100%; padding: 9px 12px; background: none; border: none; border-bottom: 1px solid #232830;
+  color: #ddd; text-align: left; cursor: pointer; word-break: break-word;
+}
+.mcs-pick-row > :first-child { flex: none; width: 1.4em; text-align: center; }
+.mcs-pick-row:hover, .mcs-pick-row:focus-visible { background: #2a313c; }
+.mcs-pick-end { margin: 12px 0 0; }
