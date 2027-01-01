@@ -420,7 +420,7 @@ class PluginTests(Env):
     def test_every_yml_task_maps_to_a_mode(self):
         with open(os.path.join(os.path.dirname(plugin.__file__), "MRStashColdStorage.yml")) as f:
             modes = [line.split(":", 1)[1].strip() for line in f if line.strip().startswith("mode:")]
-        self.assertEqual(len(modes), 7)
+        self.assertEqual(len(modes), 8)
         for m in modes:
             self.assertIn(m, plugin.MODES)
 

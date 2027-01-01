@@ -301,6 +301,35 @@ class SambaTests(Base):
         with self.assertRaisesRegex(cs.ColdStorageError, "doesn't match this key"):
             self.op("test")
 
+    def test_moves_and_deletion_from_storage(self):
+        """The encryption is bound to the object id, not the path: a moved file's object still opens."""
+        self.setup_nas()
+        for i in range(4):
+            self.put(f"old/{i}", b"%d" % i * 5000)
+        self.run_mode("sync")
+        before = {os.path.join(d, n) for d, _, fs in os.walk(os.path.join(self.share, "objects")) for n in fs}
+        os.rename(os.path.join(self.local, "old"), os.path.join(self.local, "new"))
+        rc, st = self.run_mode("sync")
+        self.assertEqual((rc, st["summary"]["moved"], st["summary"]["uploaded"]), (0, 4, 0))
+        self.assertEqual(before, {os.path.join(d, n) for d, _, fs in os.walk(os.path.join(self.share, "objects")) for n in fs})
+        self.assertEqual(self.run_mode("verify")[1]["summary"]["damaged"], [])
+        for n in "01":
+            os.unlink(os.path.join(self.local, "new", n))
+        self.assertEqual(self.run_mode("sync")[1]["summary"]["kept_cold"], 2)
+
+        def apply(action, search):
+            d = self.op("compare_rows", states=["deleted"], search=search)
+            token = self.op("compare_prepare", report=d["report"], action=action, all=True, states=["deleted"], search=search)["token"]
+            self.assertEqual(plugin.run_task(plugin.APPLY, plugin.settings_to_cfg(self.stash), args={"token": token, "confirmed": True}), 0)
+        apply("restore", "new/0")
+        with open(os.path.join(self.local, "new", "0"), "rb") as f:
+            self.assertEqual(f.read(), b"0" * 5000)
+        apply("delete", "new/1")
+        self.assertEqual(self.op("test")["stored_files"], 3)
+        rc, st = self.run_mode("check")
+        self.assertEqual((st["summary"]["orphans"], st["summary"]["missing_objects"]), (0, 0))
+        self.assertFalse(os.path.exists(os.path.join(self.share, ".lock")))
+
     def test_damaged_and_unreferenced_objects(self):
         self.setup_nas()
         self.put("a", b"a" * 5000)
