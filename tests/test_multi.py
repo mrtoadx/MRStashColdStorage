@@ -277,8 +277,8 @@ class EarlierVersionTests(Env):
         self.assertNotEqual(data["format"], 1)
 
 
-class ListTests(Env):
-    """The plugin's `folder` operation."""
+class PluginEnv(Env):
+    """Env, run through the plugin's operations and tasks."""
 
     def setUp(self):
         super().setUp()
@@ -295,6 +295,10 @@ class ListTests(Env):
     def task(self, mode, **args):
         rc = plugin.run_task(mode, plugin.settings_to_cfg(self.raw), args=args)
         return rc, cd.read_json(os.path.join(plugin.ASSETS_DIR, plugin.STATUS_FILE))
+
+
+class ListTests(PluginEnv):
+    """The plugin's `folder` operation."""
 
     def names(self, d):
         return [f["name"] for f in d["folders"]], [f["name"] for f in d["others"]]
