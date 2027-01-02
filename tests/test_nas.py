@@ -117,7 +117,7 @@ class Base(unittest.TestCase):
         return plugin.operate(mode, args, dict(self.stash), lambda new: (self.stash.clear(), self.stash.update(new)))
 
     def form(self, **kw):
-        return dict({"nas_path": r"\\nas\cold", "nas_user": "me", "local_dir": self.local}, **kw)
+        return dict({"nas_path": r"\\nas\cold", "nas_user": "me"}, **kw)
 
 
 class SaveTests(Base):
@@ -143,8 +143,7 @@ class SaveTests(Base):
 
     def test_what_is_missing(self):
         for form, password, why in ((self.form(nas_path=""), "p", "network path"), (self.form(nas_user=""), "p", "user"),
-                                    (self.form(), None, "password"), (self.form(local_dir=""), "p", "folder"),
-                                    (self.form(local_dir="/nope"), "p", "/nope"),
+                                    (self.form(), None, "password"),
                                     (self.form(nas_path="/volume1/x"), "p", "must look like")):
             with self.assertRaisesRegex(cs.ColdStorageError, why):
                 self.op("save", settings=form, password=password)
@@ -221,6 +220,7 @@ class SambaTests(Base):
         else:
             self.fail("smbd didn't start")
         self.path = rf"\\127.0.0.1:{self.port}\cold"
+        self.op("folder", do="add", path=self.local)
 
     def stop(self):
         self.smbd.terminate()
@@ -330,6 +330,26 @@ class SambaTests(Base):
         self.assertEqual((st["summary"]["orphans"], st["summary"]["missing_objects"]), (0, 0))
         self.assertFalse(os.path.exists(os.path.join(self.share, ".lock")))
 
+    def test_several_folders_under_one_share(self):
+        self.setup_nas()
+        more = [os.path.join(self.tmp, n) for n in ("Likes", "Saved")]
+        for path in more:
+            os.mkdir(path)
+            self.op("folder", do="add", path=path)
+        self.put("x", b"x" * 5000)
+        self.put("../Likes/1.mp4", b"1" * 5000)
+        self.put("../Likes/2.mp4", b"2" * 5000)
+        self.assertEqual(self.run_mode("sync")[1]["summary"]["uploaded"], 3)
+        os.rename(os.path.join(more[0], "1.mp4"), os.path.join(more[1], "one.mp4"))
+        summary = self.run_mode("sync")[1]["summary"]
+        self.assertEqual((summary["moved"], summary["uploaded"]), (1, 0))
+        self.assertEqual({f["name"]: f["files"] for f in self.op("settings")["folders"]}, {"library": 1, "Likes": 1, "Saved": 1})
+        os.unlink(os.path.join(more[1], "one.mp4"))
+        os.unlink(os.path.join(more[0], "2.mp4"))
+        self.assertEqual(plugin.run_task("download", plugin.settings_to_cfg(self.stash), args={"folders": ["Saved"]}), 0)
+        self.assertEqual((os.listdir(more[1]).count("one.mp4"), os.path.exists(os.path.join(more[0], "2.mp4"))), (1, False))
+        self.assertEqual(self.run_mode("verify")[1]["summary"]["damaged"], [])
+
     def test_damaged_and_unreferenced_objects(self):
         self.setup_nas()
         self.put("a", b"a" * 5000)
@@ -339,7 +359,7 @@ class SambaTests(Base):
             f.seek(30)
             f.write(b"!!!!")
         rc, st = self.run_mode("verify")
-        self.assertEqual((rc, st["summary"]["damaged"]), (1, ["a"]))
+        self.assertEqual((rc, st["summary"]["damaged"]), (1, ["library/a"]))
         open(os.path.join(os.path.dirname(obj), "f" * 32), "w").close()
         self.assertEqual(self.run_mode("cleanup")[1]["summary"]["removed_orphans"], 1)
         self.assertEqual(self.run_mode("check")[1]["summary"]["orphans"], 0)

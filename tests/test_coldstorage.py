@@ -232,10 +232,13 @@ class SyncTests(Env):
                 self.assertNotIn(b"Secret", body, n)
                 self.assertNotIn(b"Studio X", body, n)
 
-        # the local folder is lost: a fresh folder downloads everything back with original names and mtimes
+        # the local folder is lost: a fresh folder gets everything back with original names and mtimes, but only when asked
         os.rename(self.local, self.local + ".lost")
         os.makedirs(self.local)
         s = self.run_mode("sync")
+        self.assertEqual((s["uploaded"], s["downloaded"], s["empty_folders"]), (0, 0, [os.path.realpath(self.local)]))
+        self.assertEqual(os.listdir(self.local), [])
+        s = self.run_mode("download")
         self.assertEqual((s["uploaded"], s["downloaded"]), (0, 2))
         self.assertEqual(self.read("Studio X/Secret Title (2024) [VR180].mp4"), b"video" * 50000)
         self.assertEqual(os.stat(os.path.join(self.local, "notes.txt")).st_mtime, 1_700_000_100)
@@ -387,7 +390,7 @@ class SafetyTests(Env):
 class PluginTests(Env):
     def test_settings_defaults(self):
         cfg = plugin.settings_to_cfg({"local_dir": " /x ", "zfs_manage": True})
-        self.assertEqual(cfg["local_dir"], "/x")
+        self.assertEqual((cfg["folders"], cfg["owner"]), ([{"name": "x", "path": "/x", "on": True}], "x"))
         self.assertTrue(cfg["zfs_manage"])
         self.assertEqual((cfg["compression"], cfg["zfs_command"], cfg["skip_verify"]), ("gzip", "zfs", False))
 
@@ -397,7 +400,7 @@ class PluginTests(Env):
         with mock.patch.object(plugin, "ASSETS_DIR", assets), \
                 mock.patch.object(plugin.coldstorage, "Zfs", lambda cmd, real=cs.Zfs: real(runner=self.zfs)), \
                 mock.patch.object(plugin, "log", quiet):
-            self.assertEqual(plugin.run_task("sync", self.cfg()), 0)
+            self.assertEqual(plugin.run_task("sync", self.cfg(folders=[{"name": "lib", "path": self.local, "on": True}])), 0)
         with open(os.path.join(assets, plugin.STATUS_FILE)) as f:
             text = f.read()
         status = json.loads(text)
@@ -411,11 +414,11 @@ class PluginTests(Env):
     def test_error_lands_in_status(self):
         assets = os.path.join(self.tmp.name, "assets")
         with mock.patch.object(plugin, "ASSETS_DIR", assets), mock.patch.object(plugin, "log", quiet):
-            self.assertEqual(plugin.run_task("sync", self.cfg(local_dir="")), 1)
+            self.assertEqual(plugin.run_task("sync", self.cfg(folders=[])), 1)
         with open(os.path.join(assets, plugin.STATUS_FILE)) as f:
             status = json.load(f)
         self.assertEqual(status["state"], "error")
-        self.assertIn("Folder to store", status["error"])
+        self.assertIn("add a folder", status["error"])
 
     def test_every_yml_task_maps_to_a_mode(self):
         with open(os.path.join(os.path.dirname(plugin.__file__), "MRStashColdStorage.yml")) as f:

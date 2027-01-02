@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from unittest import mock
 
@@ -136,8 +137,8 @@ class WindowTests(Base):
         self.b = Browser(find_chrome())
         self.addCleanup(self.b.close)
         self.b.goto(f"http://127.0.0.1:{server.server_port}/")
-        self.b.js("window.MRStashColdStorage.open(), window.field = document.querySelector('#mcs-f-folder-to-store'), 0")
-        self.b.wait("field.value")
+        self.b.js("window.MRStashColdStorage.open(), window.confirm = () => true, 0")
+        self.b.wait("document.querySelector('.mcs-folder')")
 
     def click(self, text, within="document"):
         self.b.js(f"[...{within}.querySelectorAll('button')].find(b => b.textContent.includes({json.dumps(text)})).click()")
@@ -145,9 +146,15 @@ class WindowTests(Base):
     def pick(self, text):
         self.click(text, "document.querySelector('.mcs-pick')")
 
-    def browse(self):
-        self.click("Browse")
+    def browse(self, button="Add folder"):
+        self.click(button)
         self.b.wait("document.querySelector('.mcs-pick-row')")
+
+    def listed(self):
+        return [(f["name"], f["path"], f["on"]) for f in plugin.settings_to_cfg(self.stash)["folders"]]
+
+    def wait_rows(self, n):
+        self.b.wait(f"document.querySelectorAll('[data-folder]').length === {n}")
 
     def shown(self, path):
         self.b.wait(f"document.querySelector('.mcs-pick-path input').value === {json.dumps(path)}"
@@ -159,54 +166,67 @@ class WindowTests(Base):
     def esc(self):
         self.b.js("document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}))")
 
-    def test_pick_and_save(self):
+    def test_add_switch_move_and_remove(self):
+        odd = self.at("lib/<b>x & ü")
         self.browse()
-        self.shown(self.at("lib/alpha"))             # starts at the saved folder
-        self.pick("Up one")
-        self.shown(self.at("lib"))
+        self.shown(self.at("lib"))                   # starts at the first library folder
         self.assertEqual(self.b.js("document.querySelectorAll('.mcs-pick-list b').length"), 0)   # names are text
         self.pick("<b>x")
-        self.shown(self.at("lib/<b>x & ü"))
+        self.shown(odd)
+        self.assertEqual(len(self.listed()), 1)
         self.pick("Use this")
-        self.assertEqual(self.b.js("field.value"), self.at("lib/<b>x & ü"))
+        self.wait_rows(2)                            # saved at once
         self.assertFalse(self.b.js("!!document.querySelector('.mcs-pick') || document.querySelector('.mcs-overlay').inert"))
-        self.assertEqual(self.stash["local_dir"], self.at("lib/alpha"))      # not before Save
-        self.click("Save")
-        self.b.wait("document.querySelector('.mcs-result').textContent === 'Saved.'")
-        self.assertEqual(self.stash["local_dir"], self.at("lib/<b>x & ü"))
+        self.assertEqual(self.listed(), [("alpha", self.at("lib/alpha"), True), ("<b>x & ü", odd, True)])
+        self.b.js("document.querySelector('[data-folder=alpha] input').click()")
+        for _ in range(100):
+            if not self.listed()[0][2]:
+                break
+            time.sleep(0.05)
+        self.assertFalse(self.listed()[0][2])
+        self.browse("Move")                          # the first row's
+        self.shown(self.at("lib/alpha"))
+        self.type(self.at("empty"))
+        self.pick("Use this")
+        self.b.wait(f"document.querySelector('[data-folder=alpha]').textContent.includes({json.dumps(self.at('empty'))})")
+        self.assertEqual(self.listed()[0], ("alpha", self.at("empty"), False))
+        self.click("Remove", "document.querySelector('[data-folder=alpha]')")
+        self.wait_rows(1)
+        self.assertEqual([f[0] for f in self.listed()], ["<b>x & ü"])
+
+    def test_a_folder_inside_another_is_refused(self):
+        self.browse()
+        self.shown(self.at("lib"))
+        self.pick("Use this")
+        self.b.wait("document.querySelector('.mcs-folder-group .mcs-error')")
+        self.assertIn("is inside", self.b.js("document.querySelector('.mcs-folder-group .mcs-error').textContent"))
+        self.assertEqual(len(self.listed()), 1)
 
     def test_typed_path_is_opened_before_it_is_used(self):
         self.browse()
-        self.shown(self.at("lib/alpha"))
+        self.shown(self.at("lib"))
         self.type(self.at("lib/nope"))
         self.pick("Use this")
         self.b.wait("document.querySelector('.mcs-pick-note').textContent.includes('nope')")
-        self.assertEqual(self.b.js("field.value"), self.at("lib/alpha"))
+        self.assertEqual(len(self.listed()), 1)
         self.type(self.at("empty"))
         self.pick("Use this")
         self.b.wait("!document.querySelector('.mcs-pick')")
-        self.assertEqual(self.b.js("field.value"), self.at("empty"))
+        self.wait_rows(2)
 
     def test_escape_closes_only_the_browser(self):
         self.browse()
         self.esc()
         self.assertEqual(self.b.js("document.querySelectorAll('.mcs-overlay').length"), 1)
-        self.assertEqual(self.b.js("field.value"), self.at("lib/alpha"))
+        self.assertEqual(len(self.listed()), 1)
         self.esc()
         self.assertEqual(self.b.js("document.querySelectorAll('.mcs-overlay').length"), 0)
 
-    def test_empty_field_starts_at_the_library_and_shortcuts_work(self):
-        self.b.js("field.value = ''")
+    def test_library_shortcuts(self):
         self.browse()
         self.shown(self.at("lib"))
         self.pick(self.at("empty"))
         self.shown(self.at("empty"))
-
-    def test_typing_in_the_field_still_works(self):
-        self.b.js(f"field.value = {json.dumps(self.at('empty'))}, field.dispatchEvent(new Event('input', {{bubbles: true}}))")
-        self.click("Save")
-        self.b.wait("document.querySelector('.mcs-result').textContent === 'Saved.'")
-        self.assertEqual(self.stash["local_dir"], self.at("empty"))
 
 
 if __name__ == "__main__":

@@ -159,12 +159,12 @@ class CompareTests(unittest.TestCase):
         self.open()
         self.assertEqual([self.chip_count(s) for s in ("differences", "deleted", "moved", "in_sync")], ["4", "3", "1", "9"])
         self.assertEqual(self.b.js("document.querySelectorAll('.mcs-cmp-rows b').length"), 0)     # names are text
-        self.assertIn("B/<b>x</b>.mp4 → C/<b>x</b>.mp4", self.rows())
+        self.assertIn("lib/B/<b>x</b>.mp4 → lib/C/<b>x</b>.mp4", self.rows())
         self.chip("deleted")
         self.b.wait("document.querySelectorAll('.mcs-cmp-row').length === 3")
 
         def select(name):
-            self.b.js(f"document.querySelector('[aria-label=\"Select A/{name}.mp4\"]').click()")
+            self.b.js(f"document.querySelector('[aria-label=\"Select lib/A/{name}.mp4\"]').click()")
         select("file 01")
         self.click("Keep in storage")
         self.b.wait("document.querySelector('.mcs-cmp .mcs-result').textContent.includes('1 file kept')")
@@ -190,8 +190,8 @@ class CompareTests(unittest.TestCase):
         self.b.wait("document.querySelector('.mcs-cmp .mcs-result').textContent.includes('1 file deleted')")
         self.b.wait("document.querySelector('.mcs-cmp-rows').textContent === 'Nothing here.'")
         stored = cs.Manifest(self.store, b"k" * 32).load().files
-        self.assertNotIn("A/file 03.mp4", stored)
-        self.assertIn("A/file 01.mp4", stored)
+        self.assertNotIn("lib/A/file 03.mp4", stored)
+        self.assertIn("lib/A/file 01.mp4", stored)
         # only tokens go through Stash's task arguments
         self.assertFalse([j for j in self.jobs if "file" in json.dumps(j)])
 
@@ -203,7 +203,7 @@ class CompareTests(unittest.TestCase):
         shutil.rmtree(os.path.join(self.local, "Drive"))
         self.put("Other/new", b"brand new")
         self.open()
-        self.assertIn('folder "Drive"', self.b.js("document.querySelector('.mcs-alert').textContent"))
+        self.assertIn('folder "lib/Drive"', self.b.js("document.querySelector('.mcs-alert').textContent"))
         self.assertEqual(len(self.rows()), 100)
         self.click("Next")
         self.click("Next")

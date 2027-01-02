@@ -406,7 +406,7 @@ class MoveTests(Env):
     def test_hashes_only_candidates(self):
         self.sync_all({"a": b"data", "b": b"other size"})
         self.put("new", b"no stored file has this size", T)
-        self.put("b", b"OTHER SIZE", T + 50)
+        self.put("b", b"yet ANOTHER size", T + 50)
         with mock.patch.object(cd.Hasher, "sha256", side_effect=AssertionError("hashed")):
             self.run_mode("preview")
             self.rm("a")
@@ -419,7 +419,7 @@ class MoveTests(Env):
         self.run_mode("compare", hash_cache=cache)
         self.assertEqual(stat.S_IMODE(os.stat(cache).st_mode), 0o600)
         with mock.patch.object(cd.hashlib, "sha256", side_effect=AssertionError("read again")):
-            cd.Hasher(self.local, cache).sha256("x", (4, T * 10 ** 9))
+            cd.Hasher(cd.Roots([("", self.local)]), cache).sha256("x", (4, T * 10 ** 9))
         self.put("x", b"atad", T)                          # same size and mtime, but ctime tells
         self.assertEqual(self.run_mode("preview", hash_cache=cache)["moved"], 0)
 
@@ -441,7 +441,7 @@ class MoveTests(Env):
         ids = self.sync_all({"a": b"data", "stay": b"s"})
         other = os.path.join(self.tmp.name, "library", "second")
         os.makedirs(other)
-        self.run_mode("sync", local_dir=other)
+        self.run_mode("download", local_dir=other)
         self.mv("a", "x")
         self.run_mode("sync")
         for _ in range(3):
@@ -543,7 +543,7 @@ class ActionTests(Env):
         report = self.compare()
         other = os.path.join(self.tmp.name, "library", "second")
         os.makedirs(other)
-        with self.assertRaisesRegex(cs.ColdStorageError, "folder to store has changed"):
+        with self.assertRaisesRegex(cs.ColdStorageError, "folders to store have changed"):
             self.act("delete", "d/a", report=report, local_dir=other)
         report.data["storage"] = "/elsewhere"
         with self.assertRaisesRegex(cs.ColdStorageError, "storage has changed"):
@@ -703,11 +703,11 @@ class PagingTests(Env):
             return rc, json.load(f)
 
     def fake(self, n):
-        rows = [{"path": f"Folder {i % 7}/File {i:06d}.mp4", "state": "deleted" if i % 3 else "in_sync", "size": i,
+        rows = [{"path": f"archive/Folder {i % 7}/File {i:06d}.mp4", "state": "deleted" if i % 3 else "in_sync", "size": i,
                  "mtime": T - i, "tag": "secret-tag"} for i in range(n)]
         scan = cd.Scan({}, set(), [], [])
         os.makedirs(self.private, exist_ok=True)
-        cd.Report.build(os.path.realpath(self.local), self.store, rows, scan, True).save(os.path.join(self.private, plugin.REPORT_FILE))
+        cd.Report.build(cd.Roots([("archive", self.local)]), self.store, rows, scan, True).save(os.path.join(self.private, plugin.REPORT_FILE))
 
     def test_tens_of_thousands(self):
         self.fake(50_000)
@@ -766,14 +766,14 @@ class PagingTests(Env):
         d = self.op("compare_rows", states=["deleted"])
         rows = {r["path"]: r["id"] for r in d["rows"]}
         for action, n in (("keep", 1), ("restore", 2), ("delete", 3)):
-            got = self.op("compare_prepare", report=self.op("compare_rows")["report"], action=action, ids=[rows[f"Lib/Secret {n}.mp4"]])
+            got = self.op("compare_prepare", report=self.op("compare_rows")["report"], action=action, ids=[rows[f"archive/Lib/Secret {n}.mp4"]])
             self.assertEqual((got["files"], got["bytes"]), (1, 40))
             private = {f: stat.S_IMODE(os.stat(os.path.join(self.private, f)).st_mode) for f in os.listdir(self.private)}
             self.assertEqual(set(private.values()), {0o600}, private)
             if action == "delete":
                 rc, st = self.task(plugin.APPLY, token=got["token"])
                 self.assertIn("wasn't confirmed", st["error"])
-                got = self.op("compare_prepare", report=self.op("compare_rows")["report"], action=action, ids=[rows[f"Lib/Secret {n}.mp4"]])
+                got = self.op("compare_prepare", report=self.op("compare_rows")["report"], action=action, ids=[rows[f"archive/Lib/Secret {n}.mp4"]])
             rc, st = self.task(plugin.APPLY, token=got["token"], confirmed=True)
             self.assertEqual((rc, st["mode"], st["summary"]["action_files"]), (0, action, 1))
             self.assertFalse([i for i in ids if i in json.dumps(st)])
